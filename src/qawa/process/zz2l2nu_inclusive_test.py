@@ -34,7 +34,7 @@ from qawa.gen_match import find_best_match
 from qawa.datadriven import DataDrivenEventReweight
 from qawa.common import pileup_weights, ewk_corrector, met_phi_xy_correction, theory_ps_weight, theory_pdf_weight, trigger_rules, transverse_energy, propagate_shift_to_met
 from qawa.jsoncorrections import CorrectionlibHandler
-from qawa.photons import build_photons, photon_trigger_mask  # photon control region
+from qawa.photons import build_photons, photon_trigger_mask, PHOTON_JET_DR  # photon control region
 from qawa.met_shim import prepare_met_for_factory
 
 from qawa.polarization import (
@@ -447,15 +447,21 @@ def build_htaus(tau, lepton, nanoAODversion="v9", tauIDvsj_wp="VTight", tauIDvse
 
     return tau[base_selection & ~overlap_leptons]
 
-def build_jets(jets, tight_leptons, taus_loose, btag_wp, btag_corrector, nanoAODversion="v9"):
+def build_jets(jets, tight_leptons, taus_loose, btag_wp, btag_corrector, nanoAODversion="v9", photons=None):
 
     overlap_leptons = ak.any(jets.metric_table(tight_leptons) <= 0.4, axis=2)
     overlap_taus = ak.any(jets.metric_table(taus_loose) <= 0.4, axis=2)
+    # photon control region: drop jets that are the same calorimeter deposit as a good photon
+    if photons is not None:
+        overlap_photons = ak.any(jets.metric_table(photons) <= PHOTON_JET_DR, axis=2)
+    else:
+        overlap_photons = ak.zeros_like(jets.pt, dtype=bool)
 
 
     jet_mask = (
-            ~overlap_leptons & 
+            ~overlap_leptons &
             ~overlap_taus &
+            ~overlap_photons &
             (jets.pt>30.0) & 
             (np.abs(jets.eta) < 4.7) & 
             (jets.jetId >= 6) # tight JetID 7(2016) and 6(2017/8)
@@ -1353,7 +1359,11 @@ class zzinclusive_test_processor(processor.ProcessorABC):
                 2 * self._jetid[f"{jet_type}_Tight"].evaluate(*jet_args)
                 )
         jets = event.Jet
-        good_jets, good_bjets = build_jets(jets, tight_lep, had_taus_loose, self.btag_wp, self._btag, nanoAODversion=self._ver)
+        # Jet-photon cleaning only in 0-lepton events (the photon regions), so every lepton region keeps exactly its old jets.
+        # TODO: revisit once the photon ID is chosen (without ID, many "photons" are pi0s inside real jets).
+        zero_lep_event = (ntight_lep == 0) & (nloose_lep == 0)
+        photons_for_jet_cleaning = good_photons[ak.local_index(good_photons.pt) < ak.where(zero_lep_event, ak.num(good_photons), 0)]
+        good_jets, good_bjets = build_jets(jets, tight_lep, had_taus_loose, self.btag_wp, self._btag, nanoAODversion=self._ver, photons=photons_for_jet_cleaning)
         jet_sorter = ak.argsort(good_jets.pt, axis=1, ascending=False)
         good_jets = good_jets[jet_sorter]
 

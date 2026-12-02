@@ -18,6 +18,9 @@ import numpy as np
 # Photon-lepton cleaning cone, same value build_htaus uses for taus.
 # TODO(SMP-23-001): confirm the photon-lepton cleaning cone (0.3 or 0.4).
 PHOTON_LEPTON_DR = 0.4
+# Jet-photon cleaning cone (jets within this DeltaR of a good photon are removed), same as jet-lepton cleaning.
+# TODO(SMP-23-001): confirm the jet-photon cleaning cone.
+PHOTON_JET_DR = 0.4
 
 # Kinematics (task brief). Supercluster-eta acceptance and EB/EE gap: same numbers as build_leptons electrons.
 PHOTON_PT_MIN = 60.0          # GeV, above the single-photon trigger threshold
