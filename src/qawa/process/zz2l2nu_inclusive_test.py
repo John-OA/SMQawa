@@ -881,6 +881,25 @@ class zzinclusive_test_processor(processor.ProcessorABC):
             'delta_R_non_iso_lep_tight_tau': _wh(
                 hist.axis.Regular(50, 0, np.pi, name="delta_R_non_iso_lep_tight_tau", label=r"$\Delta R(\tau (loose),looselep)$"),
             ),
+            # photon control region ("raw" = leading event.Photon before any selection; "lead" = leading good photon)
+            'raw_photon_pt': _wh(
+                hist.axis.Regular(100, 0, 1000, name="raw_photon_pt", label=r"raw leading $p_{T}^{\gamma}$ (GeV)"),
+            ),
+            'raw_photon_eta': _wh(
+                hist.axis.Regular(60, -3, 3, name="raw_photon_eta", label=r"raw leading $\eta^{\gamma}$"),
+            ),
+            'lead_photon_pt': _wh(
+                hist.axis.Regular(100, 0, 1000, name="lead_photon_pt", label=r"leading $p_{T}^{\gamma}$ (GeV)"),
+            ),
+            'lead_photon_eta': _wh(
+                hist.axis.Regular(60, -3, 3, name="lead_photon_eta", label=r"leading $\eta^{\gamma}$"),
+            ),
+            'lead_photon_sceta': _wh(
+                hist.axis.Regular(60, -3, 3, name="lead_photon_sceta", label=r"leading $\eta_{SC}^{\gamma}$"),
+            ),
+            'lead_photon_genflav': _wh(  # MC only: 1 = prompt photon, 11 = electron, 0 = unmatched (mostly jet fakes); data = -99 (underflow)
+                hist.axis.Regular(24, -0.5, 23.5, name="lead_photon_genflav", label=r"leading $\gamma$ genPartFlav"),
+            ),
         }
         self.build_histos_pol = lambda: {
             'cos_theta_z_gen': _wh(
@@ -1413,6 +1432,9 @@ class zzinclusive_test_processor(processor.ProcessorABC):
         emu_met = ak.firsts(extra_lep, axis=1) + p4_met
         reco_met_pt = ak.where(ntight_lep==2, p4_met.pt, emu_met.pt)
         reco_met_phi = ak.where(ntight_lep==2, p4_met.phi, emu_met.phi)
+        # photon control region: 0-lepton events have no emu_met, use the PF MET directly (lepton events unchanged)
+        reco_met_pt = ak.where(ntight_lep==0, p4_met.pt, reco_met_pt)
+        reco_met_phi = ak.where(ntight_lep==0, p4_met.phi, reco_met_phi)
         
         ptmiss_sigma = event.MET.significance
         met_px = reco_met_pt * np.cos(reco_met_phi)
@@ -1639,6 +1661,18 @@ class zzinclusive_test_processor(processor.ProcessorABC):
         event['ST'] = ak.fill_none(ST,-99)
         event['dilep_dphi'] = ak.fill_none(dilep_dphi,-99)
         event['njets'   ] = ak.fill_none(ngood_jets,-99)
+        # photon control region variables (names must not be contained in any selection name, see _histogram_filler)
+        raw_lead_photon = ak.firsts(event.Photon[ak.argsort(event.Photon.pt, axis=1, ascending=False)])
+        lead_good_photon = ak.firsts(good_photons)
+        event['raw_photon_pt'    ] = ak.fill_none(raw_lead_photon.pt, -99)
+        event['raw_photon_eta'   ] = ak.fill_none(raw_lead_photon.eta, -99)
+        event['lead_photon_pt'   ] = ak.fill_none(lead_good_photon.pt, -99)
+        event['lead_photon_eta'  ] = ak.fill_none(lead_good_photon.eta, -99)
+        event['lead_photon_sceta'] = ak.fill_none(lead_good_photon.superclusterEta, -99)
+        if (not is_data) and ("genPartFlav" in event.Photon.fields):
+            event['lead_photon_genflav'] = ak.fill_none(lead_good_photon.genPartFlav, -99)
+        else:
+            event['lead_photon_genflav'] = ak.Array(-99 * np.ones(len(event)))
         # event['nbjets'   ] = ak.fill_none(ngood_bjets,-99)
         event['nhtaus_vtight'   ] = ak.fill_none(nhtaus_lep_vtight,-99)
         event['nhtaus_tight'   ] = ak.fill_none(nhtaus_lep_tight,-99)
@@ -1874,6 +1908,7 @@ class zzinclusive_test_processor(processor.ProcessorABC):
         # (the reweighting split, e.g. 120 GeV in SMP-23-001, comes later as its own constant).
         photon_common_sel = [s if s != 'triggers' else 'photon_triggers' for s in common_sel]
         channels.update({
+            "inc-PCRpre": photon_common_sel + ['0lep'],  # "before": no photon requirement
             "inc-PCR0" : photon_common_sel + ['0lep', '1photon', '0njets'     ],
             "inc-PCR1" : photon_common_sel + ['0lep', '1photon', '1njets_only'],
             "inc-PCR01": photon_common_sel + ['0lep', '1photon', '1njets'     ],
@@ -2110,6 +2145,9 @@ class zzinclusive_test_processor(processor.ProcessorABC):
                     _histogram_filler(ch, sys, 'dilep_mt_llnunu')
                     _histogram_filler(ch, sys, 'HTl')
                     _histogram_filler(ch, sys, 'ST')
+                    # photon control region
+                    for photon_var in ['raw_photon_pt', 'raw_photon_eta', 'lead_photon_pt', 'lead_photon_eta', 'lead_photon_sceta', 'lead_photon_genflav']:
+                        _histogram_filler(ch, sys, photon_var)
 
         self._process_shift_warnings = False # this will only print warning for first process shift
         return {dataset: histos}
